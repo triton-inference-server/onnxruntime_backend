@@ -81,6 +81,12 @@ $ cmake -DCMAKE_INSTALL_PREFIX:PATH=`pwd`/install -DTRITON_BUILD_ONNXRUNTIME_VER
 $ make install
 ```
 
+ONNX Runtime built by this backend has its telemetry disabled: the build passes
+`--no_telemetry`, which ONNX Runtime 1.29 and later accept. To opt back in, add
+-DTRITON_ENABLE_ONNXRUNTIME_TELEMETRY=ON. When building through the server's
+build.py, pass it as
+`--extra-backend-cmake-arg=onnxruntime:TRITON_ENABLE_ONNXRUNTIME_TELEMETRY=ON`.
+
 
 ## ONNX Runtime with TensorRT optimization
 TensorRT can be used in conjunction with an ONNX model to further optimize the

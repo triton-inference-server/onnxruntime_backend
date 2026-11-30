@@ -421,12 +421,16 @@ RUN git clone -b rel-${ONNXRUNTIME_VERSION} --recursive ${ONNXRUNTIME_REPO} onnx
     else:
         cuda_archs = "75-real;80-real;86-real;90-real;100f;110f;120f"
 
+    # ONNX Runtime builds telemetry in by default since 1.29 and only
+    # --no_telemetry turns it off, so the server build has to ask for it.
+    ort_telemetry_arg = "" if FLAGS.ort_telemetry else " --no_telemetry"
+
     df += """
 WORKDIR /workspace/onnxruntime
 ARG COMMON_BUILD_ARGS="--config ${{ONNXRUNTIME_BUILD_CONFIG}} --skip_submodule_sync --build_shared_lib \
-    --compile_no_warning_as_error --build_dir /workspace/build --cmake_extra_defines CMAKE_CUDA_ARCHITECTURES='{}'  --cmake_extra_defines CMAKE_POLICY_VERSION_MINIMUM=3.5 --build_wheel"
+    --compile_no_warning_as_error --build_dir /workspace/build --cmake_extra_defines CMAKE_CUDA_ARCHITECTURES='{}'  --cmake_extra_defines CMAKE_POLICY_VERSION_MINIMUM=3.5 --build_wheel{}"
 """.format(
-        cuda_archs
+        cuda_archs, ort_telemetry_arg
     )
 
     # Cap ONNX Runtime build parallelism to avoid OOM on swap-less builders
@@ -632,6 +636,13 @@ if __name__ == "__main__":
         action="store_true",
         required=False,
         help="Enable TensorRT execution provider.",
+    )
+    parser.add_argument(
+        "--ort-telemetry",
+        action="store_true",
+        required=False,
+        help="Build ONNX Runtime with its telemetry enabled. By default the "
+        "build passes --no_telemetry, which needs ONNX Runtime 1.29 or later.",
     )
     parser.add_argument(
         "--tensorrt-home", type=str, required=False, help="Home directory for TensorRT."
