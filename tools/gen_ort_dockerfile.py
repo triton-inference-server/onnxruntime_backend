@@ -314,18 +314,28 @@ ARG OPENVINO_VERSION_WITH_BUILD_NUMBER={}
         openvino_folder_name = "UNKNOWN_FOLDER_NAME"
         openvino_toolkit_filename = "UNKNOWN_FILENAME"
         if OPENVINO_VERSION_MAP[FLAGS.ort_openvino][0].split(".")[0] >= "2025":
-            openvino_folder_name = (
-                "openvino_toolkit_ubuntu24_${OPENVINO_VERSION_WITH_BUILD_NUMBER}_x86_64"
-            )
+            openvino_folder_name = "openvino_toolkit_ubuntu${OV_UBUNTU}_${OPENVINO_VERSION_WITH_BUILD_NUMBER}_x86_64"
             openvino_toolkit_filename = openvino_folder_name + ".tgz"
         else:
-            openvino_folder_name = "l_openvino_toolkit_ubuntu24_${OPENVINO_VERSION_WITH_BUILD_NUMBER}_x86_64"
+            openvino_folder_name = "l_openvino_toolkit_ubuntu${OV_UBUNTU}_${OPENVINO_VERSION_WITH_BUILD_NUMBER}_x86_64"
             openvino_toolkit_filename = openvino_folder_name + ".tgz"
+
+        # OpenVINO publishes an Ubuntu 26 package starting with 2026.5. Use it
+        # on Ubuntu 26.04 or newer bases; use the Ubuntu 24 package otherwise.
+        ov_version = tuple(int(x) for x in FLAGS.ort_openvino.split(".")[:2])
+        if ov_version >= (2026, 5):
+            ov_ubuntu = (
+                'OV_UBUNTU=$(. /etc/os-release && [ "${VERSION_ID%%.*}" -ge 26 ] '
+                "&& echo 26 || echo 24)"
+            )
+        else:
+            ov_ubuntu = "OV_UBUNTU=24"
 
         df += """
 # Step 1: Download and install core components
 # Ref: https://docs.openvino.ai/2024/get-started/install-openvino/install-openvino-archive-linux.html#step-1-download-and-install-the-openvino-core-components
-RUN curl -L https://storage.openvinotoolkit.org/repositories/openvino/packages/${{OPENVINO_SHORT_VERSION}}/linux/{} --output openvino_${{ONNXRUNTIME_OPENVINO_VERSION}}.tgz && \
+RUN {} && \
+    curl -L https://storage.openvinotoolkit.org/repositories/openvino/packages/${{OPENVINO_SHORT_VERSION}}/linux/{} --output openvino_${{ONNXRUNTIME_OPENVINO_VERSION}}.tgz && \
     tar -xf openvino_${{ONNXRUNTIME_OPENVINO_VERSION}}.tgz && \
     mkdir -p ${{INTEL_OPENVINO_DIR}} && \
     mv {}/* ${{INTEL_OPENVINO_DIR}} && \
@@ -341,7 +351,7 @@ ENV LD_LIBRARY_PATH=$INTEL_OPENVINO_DIR/runtime/lib/intel64:$LD_LIBRARY_PATH
 ENV PKG_CONFIG_PATH=$INTEL_OPENVINO_DIR/runtime/lib/intel64/pkgconfig
 ENV PYTHONPATH=$INTEL_OPENVINO_DIR/python/python3.12:$INTEL_OPENVINO_DIR/python/python3:$PYTHONPATH
 """.format(
-            openvino_toolkit_filename, openvino_folder_name
+            ov_ubuntu, openvino_toolkit_filename, openvino_folder_name
         )
 
     ## TEMPORARY: Using the tensorrt-8.0 branch until ORT 1.9 release to enable ORT backend with TRT 8.0 support.
