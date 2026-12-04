@@ -58,6 +58,10 @@ OPENVINO_VERSION_MAP = {
         "2026.4.1",  # OpenVINO short version
         "2026.4.1.22982.07f9c262b05",  # OpenVINO version with build number
     ),
+    "2026.5.0": (
+        "2026.5",  # OpenVINO short version
+        "2026.5.0.23836.73088206582",  # OpenVINO version with build number
+    ),
 }
 
 
