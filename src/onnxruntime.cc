@@ -724,6 +724,10 @@ ModelState::LoadModel(
                         value_string, &trt_ep_context_embed_mode));
                     key = "trt_ep_context_embed_mode";
                     value = value_string;
+                  } else if (param_key == "trt_op_types_to_exclude") {
+                    RETURN_IF_ERROR(
+                        params.MemberAsString(param_key.c_str(), &value));
+                    key = "trt_op_types_to_exclude";
                   } else {
                     return TRITONSERVER_ErrorNew(
                         TRITONSERVER_ERROR_INVALID_ARG,
