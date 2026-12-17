@@ -1360,19 +1360,19 @@ class ModelInstanceState : public BackendModelInstance {
       std::vector<std::vector<char>>& string_buffers,
       std::vector<size_t>& offsets);
   bool SetStringOutputBuffer(
-      const std::string& name, const char* content, const size_t* offsets,
-      std::vector<int64_t>* batchn_shape, TRITONBACKEND_Request** requests,
-      const uint32_t request_count,
+      const std::string& name, const char* content,
+      const std::vector<size_t>& offsets, std::vector<int64_t>* batchn_shape,
+      TRITONBACKEND_Request** requests, const uint32_t request_count,
       std::vector<TRITONBACKEND_Response*>* responses);
   bool SetStringStateBuffer(
-      const std::string& name, const char* content, const size_t* offsets,
-      std::vector<int64_t>* batchn_shape, TRITONBACKEND_Request** requests,
-      const uint32_t request_count,
+      const std::string& name, const char* content,
+      const std::vector<size_t>& offsets, std::vector<int64_t>* batchn_shape,
+      TRITONBACKEND_Request** requests, const uint32_t request_count,
       std::vector<TRITONBACKEND_Response*>* responses);
   bool SetStringBuffer(
-      const std::string& name, const char* content, const size_t* offsets,
-      std::vector<int64_t>* batchn_shape, TRITONBACKEND_Request** requests,
-      const uint32_t request_count,
+      const std::string& name, const char* content,
+      const std::vector<size_t>& offsets, std::vector<int64_t>* batchn_shape,
+      TRITONBACKEND_Request** requests, const uint32_t request_count,
       std::vector<TRITONBACKEND_Response*>* responses, bool state);
 
   ModelState* model_state_;
@@ -3118,7 +3118,7 @@ ModelInstanceState::ReadOutputTensor(
 
     string_buffers.emplace_back(std::vector<char>(total_length));
     auto content = string_buffers.back().data();
-    offsets.reserve(element_count + 1);
+    offsets.resize(element_count + 1);
     RETURN_IF_ORT_ERROR(ort_api->GetStringTensorContent(
         output_tensor, content, total_length, offsets.data(), element_count));
     // Mark "passed end byte offset"
@@ -3223,8 +3223,8 @@ ModelInstanceState::ReadOutputTensors(
         if (dtype == TRITONSERVER_TYPE_BYTES) {
           auto content = string_buffers.back().data();
           cuda_copy |= SetStringOutputBuffer(
-              name, content, offsets.data(), &batchn_shape, requests,
-              request_count, responses);
+              name, content, offsets, &batchn_shape, requests, request_count,
+              responses);
         } else {
           responder.ProcessTensor(
               name, dtype, batchn_shape, reinterpret_cast<char*>(output_buffer),
@@ -3237,8 +3237,8 @@ ModelInstanceState::ReadOutputTensors(
         if (dtype == TRITONSERVER_TYPE_BYTES) {
           auto content = string_buffers.back().data();
           cuda_copy |= SetStringStateBuffer(
-              name, content, offsets.data(), &batchn_shape, requests,
-              request_count, responses);
+              name, content, offsets, &batchn_shape, requests, request_count,
+              responses);
         } else {
           states = responder.ProcessStateTensor(
               name, dtype, batchn_shape, reinterpret_cast<char*>(output_buffer),
@@ -3275,9 +3275,9 @@ ModelInstanceState::ReadOutputTensors(
 
 bool
 ModelInstanceState::SetStringStateBuffer(
-    const std::string& name, const char* content, const size_t* offsets,
-    std::vector<int64_t>* batchn_shape, TRITONBACKEND_Request** requests,
-    const uint32_t request_count,
+    const std::string& name, const char* content,
+    const std::vector<size_t>& offsets, std::vector<int64_t>* batchn_shape,
+    TRITONBACKEND_Request** requests, const uint32_t request_count,
     std::vector<TRITONBACKEND_Response*>* responses)
 {
   return SetStringBuffer(
@@ -3287,9 +3287,9 @@ ModelInstanceState::SetStringStateBuffer(
 
 bool
 ModelInstanceState::SetStringOutputBuffer(
-    const std::string& name, const char* content, const size_t* offsets,
-    std::vector<int64_t>* batchn_shape, TRITONBACKEND_Request** requests,
-    const uint32_t request_count,
+    const std::string& name, const char* content,
+    const std::vector<size_t>& offsets, std::vector<int64_t>* batchn_shape,
+    TRITONBACKEND_Request** requests, const uint32_t request_count,
     std::vector<TRITONBACKEND_Response*>* responses)
 {
   return SetStringBuffer(
@@ -3298,11 +3298,14 @@ ModelInstanceState::SetStringOutputBuffer(
 }
 bool
 ModelInstanceState::SetStringBuffer(
-    const std::string& name, const char* content, const size_t* offsets,
-    std::vector<int64_t>* batchn_shape, TRITONBACKEND_Request** requests,
-    const uint32_t request_count,
+    const std::string& name, const char* content,
+    const std::vector<size_t>& offsets, std::vector<int64_t>* batchn_shape,
+    TRITONBACKEND_Request** requests, const uint32_t request_count,
     std::vector<TRITONBACKEND_Response*>* responses, bool state)
 {
+  // 'offsets' holds one entry per element of the output tensor plus the end
+  // offset of the last element.
+  const size_t tensor_element_cnt = offsets.empty() ? 0 : (offsets.size() - 1);
   size_t element_idx = 0;
   bool cuda_copy = false;
   for (size_t ridx = 0; ridx < request_count; ++ridx) {
@@ -3324,6 +3327,27 @@ ModelInstanceState::SetStringBuffer(
     int64_t expected_element_cnt = 0;
     RESPOND_AND_SET_NULL_IF_ERROR(
         &response, GetElementCount(*batchn_shape, &expected_element_cnt));
+
+    // The output tensor must hold the elements of this request.
+    if ((expected_element_cnt < 0) ||
+        ((element_idx + expected_element_cnt) > tensor_element_cnt)) {
+      RESPOND_AND_SET_NULL_IF_ERROR(
+          &response,
+          TRITONSERVER_ErrorNew(
+              TRITONSERVER_ERROR_UNSUPPORTED,
+              std::string(
+                  GetRequestId(request) +
+                  "failed to split the output tensor '" + name +
+                  "' in responses: expected at least " +
+                  std::to_string(element_idx + expected_element_cnt) +
+                  " elements in model output, got " +
+                  std::to_string(tensor_element_cnt))
+                  .c_str()));
+      if (expected_element_cnt > 0) {
+        element_idx += expected_element_cnt;
+      }
+      continue;
+    }
 
     // If 'request' requested this output then copy it from
     // 'content'. If it did not request this output then just skip it
